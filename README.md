@@ -43,6 +43,7 @@ You can use the same configuration variables of the [remote_transmitter](https:/
 | variable | default | description |
 |--|--|--|
 |receiver_disabled|false|set it to true to disable the receiver|
+|buffer_size|1000b|receive buffer in entries of 4 bytes (not bytes as in remote_receiver), at least 64|
 |frequency|433.92MHz|rf frequency used both to transmit and receive, see [frequency](#frequency)|
 |tx_pin|P20|pin used to transmit data, note that by default it is inverted, so a pulse is 1 and a space is 0 (the signal on my device is reversed: 0 for a pulse, 1 for a space)|
 |rx_pin|P22|pin used to receive the data, note that by default it is inverted just like the tx_pin|

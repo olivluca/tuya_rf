@@ -1,0 +1,8 @@
+# expect: not supported on the SPI pins
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  sclk_pin:
+    number: P14
+    inverted: true
