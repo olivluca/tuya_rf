@@ -2,6 +2,8 @@
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "radio.h"
+#include "tuya_rf_polarity.h"
+#include <cinttypes>
 #ifdef USE_LIBRETINY
 
 namespace esphome {
@@ -14,7 +16,7 @@ void IRAM_ATTR HOT RemoteReceiverComponentStore::gpio_intr(RemoteReceiverCompone
   // If the lhs is 1 (rising edge) we should write to an uneven index and vice versa
   const uint32_t next = (arg->buffer_write_at + 1) % arg->buffer_size;
   const bool level = !arg->pin.digital_read();
-  if (level != next % 2)
+  if (!polarity::isr_accepts(level, next))
     return;
 
   // If next is buffer_read, we have hit an overflow
@@ -129,11 +131,10 @@ void TuyaRfComponent::dump_config() {
   LOG_PIN("  Tx Pin: ",this->RemoteTransmitterBase::pin_);
   LOG_PIN("  Rx Pin: ", this->RemoteReceiverBase::pin_);
   ESP_LOGCONFIG(TAG, "  Frequency: %.3f MHz", this->frequency_ / 1e6f);
-  //probably the warning isn't useful due to the noisy signal
-  if (!this->RemoteReceiverBase::pin_->digital_read()) {
-    ESP_LOGW(TAG, "Remote Receiver Signal starts with a HIGH value. Usually this means you have to "
-                  "invert the signal using 'inverted: True' in the pin schema!");
-    ESP_LOGW(TAG, "It could also be that the signal is noisy.");
+  // The driver handles the module's signal polarity itself (tuya_rf_polarity.h):
+  // `inverted:` on either data pin flips it a second time.
+  if (this->RemoteReceiverBase::pin_->is_inverted() || this->RemoteTransmitterBase::pin_->is_inverted()) {
+    ESP_LOGW(TAG, "  'inverted' is set on rx_pin or tx_pin: remove it, codes would be received/sent inverted");
   }
   ESP_LOGCONFIG(TAG, "  Buffer Size: %u", this->buffer_size_);
   ESP_LOGCONFIG(TAG, "  Tolerance: %u%s", this->tolerance_,
@@ -218,10 +219,10 @@ void IRAM_ATTR TuyaRfComponent::send_internal(uint32_t send_times, uint32_t send
   for (uint32_t i = 0; i < send_times; i++) {
     //InterruptLock lock;
     for (int32_t item : this->RemoteTransmitterBase::temp_.get_data()) {
-      if (item > 0) {
-        this->space_(item); // positive -> space -> carrier OFF
+      if (polarity::tx_carrier_on(item)) {
+        this->mark_(item);
       } else {
-        this->mark_(-item); // negative -> mark -> carrier ON
+        this->space_(-item);
       }
       App.feed_wdt();
     }
@@ -353,25 +354,19 @@ void TuyaRfComponent::loop() {
   ESP_LOGVV(TAG, "read_at=%u write_at=%u dist=%u now=%u end=%u", s.buffer_read_at, new_write_at, dist, now,
             s.buffer[new_write_at]);
 
-  uint32_t prev = s.buffer_read_at;
-  s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
   const uint32_t reserve_size = 1 + (s.buffer_size + new_write_at - s.buffer_read_at) % s.buffer_size;
   this->RemoteReceiverBase::temp_.clear();
   this->RemoteReceiverBase::temp_.reserve(reserve_size);
-  int32_t multiplier = s.buffer_read_at % 2 == 0 ? 1 : -1;
-
-  for (uint32_t i = 0; prev != new_write_at; i++) {
-    int32_t delta = s.buffer[s.buffer_read_at] - s.buffer[prev];
-
-    ESP_LOGVV(TAG, "  i=%u buffer[%u]=%u - buffer[%u]=%u -> %d", i, s.buffer_read_at, s.buffer[s.buffer_read_at], prev,
-              s.buffer[prev], multiplier * delta);
-    this->RemoteReceiverBase::temp_.push_back(multiplier * delta);
-    prev = s.buffer_read_at;
-    s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
-    multiplier *= -1;
-  }
-  s.buffer_read_at = (s.buffer_size + s.buffer_read_at - 1) % s.buffer_size;
-  this->RemoteReceiverBase::temp_.push_back(this->end_pulse_us_ * multiplier);
+  // Signs per remote_base (tuya_rf_polarity.h): the gaps are negative, the marks positive.
+  uint32_t read_at = s.buffer_read_at;
+  const int32_t end_sign = polarity::ring_to_timings(
+      s.buffer, s.buffer_size, read_at, new_write_at, [&](int32_t timing, uint32_t from, uint32_t to) {
+        ESP_LOGVV(TAG, "  buffer[%" PRIu32 "]=%" PRIu32 " - buffer[%" PRIu32 "]=%" PRIu32 " -> %" PRId32, to,
+                  static_cast<uint32_t>(s.buffer[to]), from, static_cast<uint32_t>(s.buffer[from]), timing);
+        this->RemoteReceiverBase::temp_.push_back(timing);
+      });
+  s.buffer_read_at = read_at;
+  this->RemoteReceiverBase::temp_.push_back(this->end_pulse_us_ * end_sign);
 
   this->call_listeners_dumpers_();
 }
