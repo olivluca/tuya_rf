@@ -59,15 +59,15 @@ You can use the same configuration variables of the [remote_transmitter](https:/
 |receiver_disabled|false|set it to true to disable the receiver|
 |buffer_size|1000b|receive buffer in entries of 4 bytes (not bytes as in remote_receiver), at least 64|
 |frequency|433.92MHz|rf frequency used both to transmit and receive, see [frequency](#frequency)|
-|tx_pin|P20|pin used to transmit data, note that by default it is inverted, so a pulse is 1 and a space is 0 (the signal on my device is reversed: 0 for a pulse, 1 for a space)|
-|rx_pin|P22|pin used to receive the data, note that by default it is inverted just like the tx_pin|
+|tx_pin|P20|pin used to transmit data. Don't set `inverted:` on it: the driver handles the module's signal polarity itself|
+|rx_pin|P22|pin used to receive the data. Don't set `inverted:` on it either|
 |start_pulse_min|6ms|the minimun duration of the starting pulse|
 |start_pulse_max|10ms|the maximum duration of the starting pulse, must be greater than start_pulse_min|
 |end_pulse|50ms|the minimum duration of the ending pulse, must be greater than start_pulse_max|
 |sclk_pin|P14|clock of the spi communication with the CMT2300A. Only the number of the pin is used, the remaining parameters of the pin schema are ignored|
 |mosi_pin|P16|the bidirectional data pin of the spi communication. Only the number of the pin is used, the remaining parameters of the pin schema are ignored|
 |csb_pin|P6|spi chip select pin to read/write registers. Only the number of the pin is used, the remaining parameters of the pin schema are ignored|
-|fcsb_pin|P26|spi chip select pin to read/write the fifo. It is not used|
+|fcsb_pin|P26|spi chip select pin to read/write the fifo. The fifo is not used, but the pin is held high (deselected) during register access, so it must be the right pin. Only the number of the pin is used, the remaining parameters of the pin schema are ignored|
 
 ## frequency
 
@@ -87,7 +87,7 @@ leave it off and turn it on only when you want to start learning.
 There are two actions, `tuya_rf.turn_on_receiver` (to turn the receiver on)
 and `tuya_rf.turn_off_receiver` (to turn it off).
 Once the code is fixed to work with multiple instances of tuya_rf (currently
-it only allows one instance) you shuould specify the `receiver_id` in the
+it only allows one instance) you should specify the `receiver_id` in the
 action.
 
 
