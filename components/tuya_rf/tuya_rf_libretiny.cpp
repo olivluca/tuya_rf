@@ -2,6 +2,9 @@
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "radio.h"
+#include "tuya_rf_polarity.h"
+#include "tuya_rf_timing.h"
+#include <cinttypes>
 #ifdef USE_LIBRETINY
 
 namespace esphome {
@@ -14,7 +17,7 @@ void IRAM_ATTR HOT RemoteReceiverComponentStore::gpio_intr(RemoteReceiverCompone
   // If the lhs is 1 (rising edge) we should write to an uneven index and vice versa
   const uint32_t next = (arg->buffer_write_at + 1) % arg->buffer_size;
   const bool level = !arg->pin.digital_read();
-  if (level != next % 2)
+  if (!polarity::isr_accepts(level, next))
     return;
 
   // If next is buffer_read, we have hit an overflow
@@ -129,11 +132,10 @@ void TuyaRfComponent::dump_config() {
   LOG_PIN("  Tx Pin: ",this->RemoteTransmitterBase::pin_);
   LOG_PIN("  Rx Pin: ", this->RemoteReceiverBase::pin_);
   ESP_LOGCONFIG(TAG, "  Frequency: %.3f MHz", this->frequency_ / 1e6f);
-  //probably the warning isn't useful due to the noisy signal
-  if (!this->RemoteReceiverBase::pin_->digital_read()) {
-    ESP_LOGW(TAG, "Remote Receiver Signal starts with a HIGH value. Usually this means you have to "
-                  "invert the signal using 'inverted: True' in the pin schema!");
-    ESP_LOGW(TAG, "It could also be that the signal is noisy.");
+  // The driver handles the module's signal polarity itself (tuya_rf_polarity.h):
+  // `inverted:` on either data pin flips it a second time.
+  if (this->RemoteReceiverBase::pin_->is_inverted() || this->RemoteTransmitterBase::pin_->is_inverted()) {
+    ESP_LOGW(TAG, "  'inverted' is set on rx_pin or tx_pin: remove it, codes would be received/sent inverted");
   }
   ESP_LOGCONFIG(TAG, "  Buffer Size: %u", this->buffer_size_);
   ESP_LOGCONFIG(TAG, "  Tolerance: %u%s", this->tolerance_,
@@ -153,8 +155,8 @@ void TuyaRfComponent::await_target_time_() {
   if (this->target_time_ == 0) {
     this->target_time_ = current_time;
   } else {
-    while (this->target_time_ > micros()) {
-      // busy loop that ensures micros is constantly called
+    while (!timing::time_reached(micros(), this->target_time_)) {
+      // busy loop: interrupts may be off here, so no delayMicroseconds()
     }
   }
 }
@@ -171,77 +173,73 @@ void TuyaRfComponent::space_(uint32_t usec) {
   this->target_time_ += usec;
 }
 
+void TuyaRfComponent::wait_us_(uint32_t usec) {
+  // With interrupts enabled: WiFi and the RTOS keep running.
+  const uint32_t end = micros() + usec;
+  while (!timing::time_reached(micros(), end)) {
+    App.feed_wdt();
+  }
+}
+
 void IRAM_ATTR TuyaRfComponent::send_internal(uint32_t send_times, uint32_t send_wait) {
   ESP_LOGD(TAG, "Sending remote code...");
-  /*
-    for (int32_t item : this->temp_.get_data()) {
-      if (item > 0) {
-        const auto length = uint32_t(item);
-        ESP_LOGD(TAG, "pulse %d",length);
-      } else {
-        const auto length = uint32_t(-item);
-        ESP_LOGD(TAG, "space %d",length);
-      }
-    }
-*/
-  
-  InterruptLock lock;
-  
-  this->transmitting_=true;
-  this->RemoteTransmitterBase::pin_->digital_write(false);
 
-  int res=StartTx();
-  switch(res) {
-    case 0:
-      //ESP_LOGD(TAG,"StartTx ok");
-      break;
-    case 1:
-      ESP_LOGE(TAG,"Error Rf_Init");
-      this->transmitting_=false;
-      return;
-    case 2:
-      ESP_LOGE(TAG,"Error go tx");
-      this->transmitting_=false;
-      return;
-    default:
-      ESP_LOGE(TAG,"Unknown error %d",res);
-      this->transmitting_=false;
-      return;      
-  }
-  
+  // Radio setup runs with interrupts enabled: RF_Init() waits with delay() and
+  // millis() based timeouts, which need the RTOS tick.
+  this->transmitting_ = true;
   this->RemoteTransmitterBase::pin_->digital_write(false);
-
-  this->target_time_ = 0;
-  //there's an extra delay somewhere, maybe the first call to get_data()
-  //I don't think the timing of the leading space is  critical though
-  this->space_(4700-2200);
-  for (uint32_t i = 0; i < send_times; i++) {
-    //InterruptLock lock;
-    for (int32_t item : this->RemoteTransmitterBase::temp_.get_data()) {
-      if (item > 0) {
-        this->space_(item); // positive -> space -> carrier OFF
-      } else {
-        this->mark_(-item); // negative -> mark -> carrier ON
-      }
-      App.feed_wdt();
-    }
-    if (i + 1 < send_times && send_wait>0)
-      this->space_(send_wait);
-  }
-  this->space_(2000);
-  this->await_target_time_();
-  
-  this->transmitting_=false;
-  if (this->receiver_disabled_) {
-    if(CMT2300A_GoStby()) {
-      //ESP_LOGD(TAG,"go stby ok");
+  const int res = StartTx();
+  if (res != 0) {
+    if (res == 1) {
+      ESP_LOGE(TAG, "Error Rf_Init");
+    } else if (res == 2) {
+      ESP_LOGE(TAG, "Error go tx");
     } else {
-      ESP_LOGE(TAG,"go stby error");
-    } 
+      ESP_LOGE(TAG, "Unknown error %d", res);
+    }
+    this->transmitting_ = false;
+    return;
+  }
+  this->RemoteTransmitterBase::pin_->digital_write(false);
+
+  // Lead-in with the carrier off; the timing of this gap is not critical.
+  this->wait_us_(4700 - 2200);
+  for (uint32_t i = 0; i < send_times; i++) {
+    {
+      // Interrupts off for one frame only, where the edges need exact timing,
+      // never across repeats or gaps. Re-anchored every frame: on LibreTiny's
+      // Beken targets micros() can jump when interrupts come back on.
+      InterruptLock lock;
+      this->target_time_ = 0;
+      for (int32_t item : this->RemoteTransmitterBase::temp_.get_data()) {
+        if (polarity::tx_carrier_on(item)) {
+          this->mark_(item);
+        } else {
+          this->space_(-item);
+        }
+        App.feed_wdt();
+      }
+      this->space_(0);  // the last item ends: carrier off
+    }
+    if (i + 1 < send_times && send_wait > 0)
+      this->wait_us_(send_wait);
+  }
+  this->wait_us_(2000);
+
+  this->transmitting_ = false;
+  if (this->receiver_disabled_) {
+    if (!CMT2300A_GoStby()) {
+      ESP_LOGE(TAG, "go stby error");
+    }
   } else {
-    //Go back to rx mode
+    // The receive interrupt ran between frames: drop whatever it recorded
+    // while the radio was transmitting, then go back to rx mode.
+    auto &s = this->store_;
+    s.buffer_read_at = s.buffer_write_at;
+    this->old_write_at_ = s.buffer_read_at;
+    this->receive_started_ = false;
     StartRx();
-  } 
+  }
 }
 
 /*
@@ -353,25 +351,19 @@ void TuyaRfComponent::loop() {
   ESP_LOGVV(TAG, "read_at=%u write_at=%u dist=%u now=%u end=%u", s.buffer_read_at, new_write_at, dist, now,
             s.buffer[new_write_at]);
 
-  uint32_t prev = s.buffer_read_at;
-  s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
   const uint32_t reserve_size = 1 + (s.buffer_size + new_write_at - s.buffer_read_at) % s.buffer_size;
   this->RemoteReceiverBase::temp_.clear();
   this->RemoteReceiverBase::temp_.reserve(reserve_size);
-  int32_t multiplier = s.buffer_read_at % 2 == 0 ? 1 : -1;
-
-  for (uint32_t i = 0; prev != new_write_at; i++) {
-    int32_t delta = s.buffer[s.buffer_read_at] - s.buffer[prev];
-
-    ESP_LOGVV(TAG, "  i=%u buffer[%u]=%u - buffer[%u]=%u -> %d", i, s.buffer_read_at, s.buffer[s.buffer_read_at], prev,
-              s.buffer[prev], multiplier * delta);
-    this->RemoteReceiverBase::temp_.push_back(multiplier * delta);
-    prev = s.buffer_read_at;
-    s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
-    multiplier *= -1;
-  }
-  s.buffer_read_at = (s.buffer_size + s.buffer_read_at - 1) % s.buffer_size;
-  this->RemoteReceiverBase::temp_.push_back(this->end_pulse_us_ * multiplier);
+  // Signs per remote_base (tuya_rf_polarity.h): the gaps are negative, the marks positive.
+  uint32_t read_at = s.buffer_read_at;
+  const int32_t end_sign = polarity::ring_to_timings(
+      s.buffer, s.buffer_size, read_at, new_write_at, [&](int32_t timing, uint32_t from, uint32_t to) {
+        ESP_LOGVV(TAG, "  buffer[%" PRIu32 "]=%" PRIu32 " - buffer[%" PRIu32 "]=%" PRIu32 " -> %" PRId32, to,
+                  static_cast<uint32_t>(s.buffer[to]), from, static_cast<uint32_t>(s.buffer[from]), timing);
+        this->RemoteReceiverBase::temp_.push_back(timing);
+      });
+  s.buffer_read_at = read_at;
+  this->RemoteReceiverBase::temp_.push_back(this->end_pulse_us_ * end_sign);
 
   this->call_listeners_dumpers_();
 }

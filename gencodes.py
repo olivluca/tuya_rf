@@ -45,7 +45,8 @@ for b in buttons:
   print("            times: 7")
   print("            wait_time: 0s")
   pp=[]
-  mult=1
+  # tinytuya's list starts with the gap (carrier off); remote_base wants gaps negative
+  mult=-1
   for i in range(len(pulses)):
     pp.append(str(pulses[i]*mult))
     mult=-mult
