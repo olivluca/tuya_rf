@@ -104,3 +104,17 @@ button:
 ```
 
 `frequency` can also be a lambda returning the frequency in Hz.
+
+## development
+
+Lint and format hooks run with [pre-commit](https://pre-commit.com):
+ruff, clang-format, shellcheck, yamllint and file hygiene. The CMOSTEK-derived
+radio sources are left in their original layout.
+
+```bash
+pip install pre-commit && pre-commit install
+```
+
+Tests: `bash tests/run_tests.sh` (host C++ tests) and
+`bash tests/run_config_tests.sh` (`esphome config` fixtures, needs esphome), or
+`pre-commit run --all-files --hook-stage manual`. CI runs all of them.

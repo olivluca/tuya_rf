@@ -35,20 +35,20 @@ void IRAM_ATTR HOT RemoteReceiverComponentStore::gpio_intr(RemoteReceiverCompone
 
 void TuyaRfComponent::turn_on_receiver() {
   if (this->receiver_disabled_) {
-    this->receiver_disabled_=false;
+    this->receiver_disabled_ = false;
     this->set_receiver(true);
-   } else {
-     ESP_LOGD(TAG,"receiver already active");
-   }
+  } else {
+    ESP_LOGD(TAG, "receiver already active");
+  }
 }
 
 void TuyaRfComponent::turn_off_receiver() {
   if (!this->receiver_disabled_) {
-    this->receiver_disabled_=true;
+    this->receiver_disabled_ = true;
     this->set_receiver(false);
-   } else {
-     ESP_LOGD(TAG,"receiver already disabled");
-   }
+  } else {
+    ESP_LOGD(TAG, "receiver already disabled");
+  }
 }
 
 bool TuyaRfComponent::set_frequency(uint32_t frequency) {
@@ -69,8 +69,8 @@ void TuyaRfComponent::set_receiver(bool on) {
   if (on) {
     ESP_LOGD(TAG, "starting receiver");
     auto &s = this->store_;
-    if (s.buffer==NULL) {
-      ESP_LOGD(TAG,"first time starting the receiver, allocating buffer");
+    if (s.buffer == NULL) {
+      ESP_LOGD(TAG, "first time starting the receiver, allocating buffer");
       s.buffer = new (std::nothrow) uint32_t[s.buffer_size];
       if (s.buffer == nullptr) {
         ESP_LOGE(TAG, "Cannot allocate the receive buffer (%" PRIu32 " entries); the receiver stays off",
@@ -87,7 +87,8 @@ void TuyaRfComponent::set_receiver(bool on) {
     } else {
       s.buffer_write_at = s.buffer_read_at = 0;
     }
-    this->RemoteReceiverBase::pin_->attach_interrupt(RemoteReceiverComponentStore::gpio_intr, &this->store_, gpio::INTERRUPT_ANY_EDGE);
+    this->RemoteReceiverBase::pin_->attach_interrupt(RemoteReceiverComponentStore::gpio_intr, &this->store_,
+                                                     gpio::INTERRUPT_ANY_EDGE);
     this->high_freq_.start();
     if (!this->transmitting_) {
       this->start_rx_();
@@ -128,18 +129,18 @@ void TuyaRfComponent::setup() {
     // Make sure divisible by two. This way, we know that every 0bxxx0 index is a space and every 0bxxx1 index is a mark
     s.buffer_size++;
   }
-  //the buffer will be allocated the first time the receiver is enabled
+  // the buffer will be allocated the first time the receiver is enabled
 
   this->set_receiver(!this->receiver_disabled_);
 }
 
 void TuyaRfComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "Tuya Rf:");
-  LOG_PIN("  Sclk Pin: ",this->sclk_pin_);
-  LOG_PIN("  Mosi Pin: ",this->mosi_pin_);
-  LOG_PIN("  Csb Pin: ",this->csb_pin_);
-  LOG_PIN("  Fcsb Pin: ",this->fcsb_pin_);
-  LOG_PIN("  Tx Pin: ",this->RemoteTransmitterBase::pin_);
+  LOG_PIN("  Sclk Pin: ", this->sclk_pin_);
+  LOG_PIN("  Mosi Pin: ", this->mosi_pin_);
+  LOG_PIN("  Csb Pin: ", this->csb_pin_);
+  LOG_PIN("  Fcsb Pin: ", this->fcsb_pin_);
+  LOG_PIN("  Tx Pin: ", this->RemoteTransmitterBase::pin_);
   LOG_PIN("  Rx Pin: ", this->RemoteReceiverBase::pin_);
   ESP_LOGCONFIG(TAG, "  Frequency: %.3f MHz", this->frequency_ / 1e6f);
   // The driver handles the module's signal polarity itself (tuya_rf_polarity.h):
@@ -151,7 +152,8 @@ void TuyaRfComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "  Tolerance: %" PRIu32 "%s", this->tolerance_,
                 (this->tolerance_mode_ == remote_base::TOLERANCE_MODE_TIME) ? " us" : "%");
   ESP_LOGCONFIG(TAG, "  Filter out pulses shorter than: %" PRIu32 " us", this->filter_us_);
-  ESP_LOGCONFIG(TAG, "  Signal start with a pulse between %" PRIu32 " and %" PRIu32 " us", this->start_pulse_min_us_, this->start_pulse_max_us_);
+  ESP_LOGCONFIG(TAG, "  Signal start with a pulse between %" PRIu32 " and %" PRIu32 " us", this->start_pulse_min_us_,
+                this->start_pulse_max_us_);
   ESP_LOGCONFIG(TAG, "  Signal is done after a pulse of %" PRIu32 " us", this->end_pulse_us_);
   if (this->receiver_disabled_) {
     ESP_LOGCONFIG(TAG, "  Receiver disabled");
@@ -282,7 +284,7 @@ The rf input is quite noisy, so some heavy filtering must be done:
 
   - the starting pulse must be more than a specified duration
     (start_pulse_min_us_) but less than start_pulse_max_us_
-    The default values work with my remote, I don't know if 
+    The default values work with my remote, I don't know if
     they are valid for other remotes.
 
   - the cmt2300a gives a very long pulse (90ms) at the end of a
@@ -291,7 +293,7 @@ The rf input is quite noisy, so some heavy filtering must be done:
 void TuyaRfComponent::loop() {
   if (this->receiver_disabled_) {
     return;
-  }  
+  }
   auto &s = this->store_;
 
   // copy write at to local variables, as it's volatile
@@ -304,11 +306,11 @@ void TuyaRfComponent::loop() {
 
   bool receive_end = false;
 
-  //stop the reception if the end pulse never arrives
+  // stop the reception if the end pulse never arrives
   if (receive_started_ && dist >= s.buffer_size - 5) {
-    ESP_LOGVV(TAG,"Buffer overflow, restarting reception");
-    receive_started_=false;
-    #if 0
+    ESP_LOGVV(TAG, "Buffer overflow, restarting reception");
+    receive_started_ = false;
+#if 0
     uint32_t prev = s.buffer_read_at;
     s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
     int32_t multiplier = s.buffer_read_at % 2 == 0 ? 1 : -1;
@@ -321,51 +323,51 @@ void TuyaRfComponent::loop() {
       s.buffer_read_at = (s.buffer_read_at + 1) % s.buffer_size;
       multiplier *= -1;
     }
-    #endif
+#endif
     s.buffer_read_at = s.buffer_write_at;
     old_write_at_ = s.buffer_read_at;
     return;
   }
 
-  //now we check all the available data in the buffer from the old position read
+  // now we check all the available data in the buffer from the old position read
   uint32_t new_write_at = old_write_at_;
   while (new_write_at != write_at) {
     uint32_t prev;
-    if (new_write_at==0) {
-      prev=s.buffer_size-1;
+    if (new_write_at == 0) {
+      prev = s.buffer_size - 1;
     } else {
-      prev=new_write_at-1;
+      prev = new_write_at - 1;
     }
-    uint32_t diff=s.buffer[new_write_at]-s.buffer[prev];
-    //reception starts and ends with a pulse (transition to low, new value is 0)
+    uint32_t diff = s.buffer[new_write_at] - s.buffer[prev];
+    // reception starts and ends with a pulse (transition to low, new value is 0)
     if (new_write_at % 2 == 0) {
-      //check if it's a start or end pulse
-      if (diff>=this->start_pulse_min_us_) {
+      // check if it's a start or end pulse
+      if (diff >= this->start_pulse_min_us_) {
         if (diff >= this->end_pulse_us_) {
-          //it's a probable end pulse
+          // it's a probable end pulse
           if (receive_started_) {
-            receive_end=true;
-            new_write_at=prev;
+            receive_end = true;
+            new_write_at = prev;
             break;
           } else {
             ESP_LOGVV(TAG, "Not receiving, ignoring ending pulse (%" PRIu32 ")", diff);
           }
-        } else if (diff<this->start_pulse_max_us_) {
-          //it's a new start pulse, discard old data and start again
+        } else if (diff < this->start_pulse_max_us_) {
+          // it's a new start pulse, discard old data and start again
           ESP_LOGVV(TAG, "Long pulse (%" PRIu32 "), start reception", diff);
-          s.buffer_read_at=prev;
-          receive_started_=true;
+          s.buffer_read_at = prev;
+          receive_started_ = true;
         } else {
           ESP_LOGVV(TAG, "Starting pulse (%" PRIu32 ") too long, ignored", diff);
         }
       }
-    } else if (receive_started_ && diff>=this->start_pulse_min_us_) {
-      //pauses can never be longer than the start pulse
+    } else if (receive_started_ && diff >= this->start_pulse_min_us_) {
+      // pauses can never be longer than the start pulse
       ESP_LOGVV(TAG, "Long pause (%" PRIu32 ") during reception, restarting", diff);
-      receive_started_=false;
+      receive_started_ = false;
     }
     if (!receive_started_) {
-      s.buffer_read_at=prev;
+      s.buffer_read_at = prev;
     }
     new_write_at = (new_write_at + 1) % s.buffer_size;
   }
@@ -375,13 +377,13 @@ void TuyaRfComponent::loop() {
     return;
   }
 
-  //here we have a supposedly valid sequence
+  // here we have a supposedly valid sequence
   const uint32_t now = micros();
 
-  receive_started_=false;
+  receive_started_ = false;
 
-  ESP_LOGVV(TAG, "read_at=%" PRIu32 " write_at=%" PRIu32 " dist=%" PRIu32 " now=%" PRIu32 " end=%" PRIu32 "", s.buffer_read_at, new_write_at,
-            dist, now, static_cast<uint32_t>(s.buffer[new_write_at]));
+  ESP_LOGVV(TAG, "read_at=%" PRIu32 " write_at=%" PRIu32 " dist=%" PRIu32 " now=%" PRIu32 " end=%" PRIu32 "",
+            s.buffer_read_at, new_write_at, dist, now, static_cast<uint32_t>(s.buffer[new_write_at]));
 
   const uint32_t reserve_size = 1 + (s.buffer_size + new_write_at - s.buffer_read_at) % s.buffer_size;
   this->RemoteReceiverBase::temp_.clear();

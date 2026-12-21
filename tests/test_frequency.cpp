@@ -15,12 +15,12 @@
 #include "rf_frequency.h"
 
 static int failures = 0;
-#define CHECK(cond)                                                \
-  do {                                                             \
-    if (!(cond)) {                                                 \
+#define CHECK(cond) \
+  do { \
+    if (!(cond)) { \
       std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      failures++;                                                  \
-    }                                                              \
+      failures++; \
+    } \
   } while (0)
 
 static int calc(uint32_t hz, uint8_t bank[8], uint8_t tx[2]) {
@@ -56,7 +56,7 @@ int main() {
                                379000000u, 510000000u, 758000000u, 1020000000u};
   for (uint32_t hz : accepted)
     CHECK(calc(hz, bank, tx) == 0);
-  const uint32_t rejected[] = {126329999u, 170000001u, 189499999u, 340000001u, 378999999u,
+  const uint32_t rejected[] = {126329999u, 170000001u, 189499999u,  340000001u, 378999999u,
                                510000001u, 757999999u, 1020000001u, 600000000u};
   for (uint32_t hz : rejected)
     CHECK(calc(hz, bank, tx) == -1);

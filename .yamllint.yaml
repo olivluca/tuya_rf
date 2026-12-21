@@ -1,0 +1,49 @@
+# yamllint configuration:
+#
+# ESPHome YAML legitimately uses things default yamllint flags: long lines
+# (raw timing arrays, lambdas), no `---` document start, and `true`/`false`
+# literals. The rules below relax those while still enforcing the hygiene we
+# care about: trailing spaces, consistent 2-space indentation, no tabs, a single
+# newline at end of file, and no excess blank lines.
+extends: default
+
+yaml-files:
+  - "*.yaml"
+  - "*.yml"
+
+ignore: |
+  .esphome/
+  .pio/
+  .pioenvs/
+  build/
+
+rules:
+  # Raw timing arrays and lambdas are long; flag only as a warning.
+  line-length:
+    max: 120
+    level: warning
+    allow-non-breakable-words: true
+  # ESPHome device YAML doesn't use a `---` document-start marker.
+  document-start: disable
+  # `true` / `false` / `on` / `off` are normal in ESPHome; allow them as values
+  # and don't flag them as keys (GitHub Actions' `on:` is one).
+  truthy:
+    allowed-values: ["true", "false", "on", "off"]
+    check-keys: false
+  indentation:
+    spaces: 2
+    indent-sequences: true
+  trailing-spaces: enable
+  new-line-at-end-of-file: enable
+  empty-lines:
+    max: 2
+    max-start: 0
+    max-end: 0
+  colons: disable
+  brackets:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  comments:
+    require-starting-space: true
+    min-spaces-from-content: 1
+  comments-indentation: disable

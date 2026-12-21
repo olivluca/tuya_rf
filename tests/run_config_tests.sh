@@ -6,7 +6,7 @@
 # the esphome executable.
 set -uo pipefail
 esphome="${ESPHOME:-esphome}"
-cd tests/configs
+cd tests/configs || exit 1
 fail=0
 for f in valid-*.yaml invalid-*.yaml; do
   [ -e "$f" ] || continue

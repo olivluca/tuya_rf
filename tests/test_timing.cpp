@@ -14,12 +14,12 @@
 using esphome::tuya_rf::timing::time_reached;
 
 static int failures = 0;
-#define CHECK(cond)                                                \
-  do {                                                             \
-    if (!(cond)) {                                                 \
+#define CHECK(cond) \
+  do { \
+    if (!(cond)) { \
       std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      failures++;                                                  \
-    }                                                              \
+      failures++; \
+    } \
   } while (0)
 
 // How long the transmitter's busy wait (await_target_time_) waits for `target`

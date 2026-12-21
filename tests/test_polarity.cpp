@@ -22,12 +22,12 @@
 using namespace esphome::tuya_rf::polarity;
 
 static int failures = 0;
-#define CHECK(cond)                                                \
-  do {                                                             \
-    if (!(cond)) {                                                 \
+#define CHECK(cond) \
+  do { \
+    if (!(cond)) { \
       std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      failures++;                                                  \
-    }                                                              \
+      failures++; \
+    } \
   } while (0)
 
 // The ISR (tuya_rf_libretiny.cpp, gpio_intr) without the pin and the clock.
