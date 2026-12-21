@@ -24,6 +24,20 @@ For the IR part (to be used with the standard remote_receiver/remote_transmitter
 Keep in mind that the CMT2300A cannot transmit and receive at the same time, so it is normally set in RX mode (unless the receiver has been disabled). To transmit a code the CMT2300A is switched
 to TX mode, the code is sent, then it is switched back to RX mode (or to standby if the receiver has been disabled).
 
+## code polarity
+
+Codes follow the remote_base convention: a positive value is a mark (carrier on), a
+negative one a space (carrier off). Dumped codes, `transmit_raw` and the protocol
+actions (`transmit_rc_switch_raw`, ...) all use it.
+
+Earlier versions used the opposite sign for both sending and dumping, so their own
+dumps replayed correctly but protocol actions and codes from other sources went out
+inverted. Codes written for those versions must have every sign flipped (the examples
+in tuya.yaml and the output of gencodes.py are already converted).
+
+The "start pulse" and "end pulse" in the filtering below are the long gaps (carrier
+off) between frames.
+
 ## rf filtering
 
 The rf signal is quite noisy, so I do some filtering to receive the codes:

@@ -1,0 +1,5 @@
+# The component with every option at its default.
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
