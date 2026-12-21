@@ -1,0 +1,13 @@
+# Shared base for the config fixtures (tests/run_config_tests.sh). Not a
+# fixture itself: the runner only takes valid-*.yaml and invalid-*.yaml.
+esphome:
+  name: tuya-rf-config-test
+
+bk72xx:
+  board: cbu
+
+external_components:
+  - source:
+      type: local
+      path: ../../components   # relative to tests/configs, the fixtures' directory
+    components: [tuya_rf]
