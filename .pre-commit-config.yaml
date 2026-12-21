@@ -1,0 +1,68 @@
+# Lint and format hooks. Install once with
+#     pre-commit install
+# CI runs `pre-commit run --all-files` (.github/workflows/tests.yml, lint job);
+# .github/workflows/precommit-autoupdate.yml bumps the revs weekly.
+
+# The CMOSTEK-derived driver sources keep their own layout: formatting them
+# would bury the few functional changes in reflow.
+exclude: ^components/tuya_rf/(cmt2300a(_defs|_hal|_params_captured)?\.[ch]|cmt_spi3\.[ch]|radio\.[ch])$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: [--unsafe]   # ESPHome YAML uses custom tags (!include, !lambda, !secret)
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        files: \.(c|h|cpp|hpp)$
+
+  # tests/*.sh (the host and config test runners).
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+
+  # YAML hygiene; custom-tag tolerance and line length come from .yamllint.yaml.
+  # This is NOT schema validation: that is the esphome-config hook below.
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [-c, .yamllint.yaml]
+
+  # The repo's own test runners. They need g++ and esphome in the environment
+  # and take a while, so they are MANUAL-STAGE: run on demand with
+  #     pre-commit run host-tests --hook-stage manual
+  #     pre-commit run esphome-config --hook-stage manual
+  # CI runs the same scripts on every push (.github/workflows/tests.yml).
+  - repo: local
+    hooks:
+      - id: host-tests
+        name: host tests (tests/run_tests.sh)
+        entry: bash tests/run_tests.sh
+        language: system
+        files: ^(components/tuya_rf/.*\.(h|c|cpp)|tests/.*\.(cpp|sh))$
+        pass_filenames: false
+        stages: [manual]
+      - id: esphome-config
+        name: esphome config (tests/run_config_tests.sh)
+        entry: bash tests/run_config_tests.sh
+        language: system
+        files: ^(components/tuya_rf/.*\.py|tests/configs/.*\.yaml|tests/run_config_tests\.sh)$
+        pass_filenames: false
+        stages: [manual]

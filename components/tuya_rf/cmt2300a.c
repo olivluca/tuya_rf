@@ -70,6 +70,7 @@ bool CMT2300A_AutoSwitchStatus(uint8_t nGoCmd)
     case CMT2300A_GO_TX   : nWaitStatus = CMT2300A_STA_TX   ; break;
     case CMT2300A_GO_RFS  : nWaitStatus = CMT2300A_STA_RFS  ; break;
     case CMT2300A_GO_RX   : nWaitStatus = CMT2300A_STA_RX   ; break;
+    default: return false;
     }
     
     CMT2300A_WriteReg(CMT2300A_CUS_MODE_CTL, nGoCmd);

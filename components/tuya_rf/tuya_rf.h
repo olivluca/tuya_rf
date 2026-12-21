@@ -28,20 +28,20 @@ struct RemoteReceiverComponentStore {
 #endif
 
 class TuyaRfComponent : public remote_base::RemoteTransmitterBase,
-                        public remote_base::RemoteReceiverBase, 
-                                   public Component
-{
+                        public remote_base::RemoteReceiverBase,
+                        public Component {
  public:
-  explicit TuyaRfComponent(InternalGPIOPin *sclk_pin, InternalGPIOPin *mosi_pin, InternalGPIOPin *csb_pin, InternalGPIOPin *fcsb_pin,
-     InternalGPIOPin *tx_pin, InternalGPIOPin *rx_pin) : remote_base::RemoteTransmitterBase(tx_pin), remote_base::RemoteReceiverBase(rx_pin) {
-      this->sclk_pin_=sclk_pin;
-      this->mosi_pin_=mosi_pin;
-      this->csb_pin_=csb_pin;
-      this->fcsb_pin_=fcsb_pin;
-      tuya_sclk = this->sclk_pin_->get_pin();
-      tuya_mosi = this->mosi_pin_->get_pin();
-      tuya_csb = this->csb_pin_->get_pin();
-      tuya_fcsb = this->fcsb_pin_->get_pin();
+  explicit TuyaRfComponent(InternalGPIOPin *sclk_pin, InternalGPIOPin *mosi_pin, InternalGPIOPin *csb_pin,
+                           InternalGPIOPin *fcsb_pin, InternalGPIOPin *tx_pin, InternalGPIOPin *rx_pin)
+      : remote_base::RemoteTransmitterBase(tx_pin), remote_base::RemoteReceiverBase(rx_pin) {
+    this->sclk_pin_ = sclk_pin;
+    this->mosi_pin_ = mosi_pin;
+    this->csb_pin_ = csb_pin;
+    this->fcsb_pin_ = fcsb_pin;
+    tuya_sclk = this->sclk_pin_->get_pin();
+    tuya_mosi = this->mosi_pin_->get_pin();
+    tuya_csb = this->csb_pin_->get_pin();
+    tuya_fcsb = this->fcsb_pin_->get_pin();
   }
   void setup() override;
 
@@ -68,6 +68,9 @@ class TuyaRfComponent : public remote_base::RemoteTransmitterBase,
   void space_(uint32_t usec);
 
   void await_target_time_();
+  void wait_us_(uint32_t usec);
+  bool radio_result_(bool ok, const char *what);
+  void start_rx_();
   void set_receiver(bool on);
   uint32_t target_time_;
 #if defined(USE_LIBRETINY)
@@ -79,7 +82,7 @@ class TuyaRfComponent : public remote_base::RemoteTransmitterBase,
   InternalGPIOPin *mosi_pin_;
   InternalGPIOPin *csb_pin_;
   InternalGPIOPin *fcsb_pin_;
-  
+
   bool receiver_disabled_{false};
   uint32_t buffer_size_{};
   uint32_t filter_us_{50};
