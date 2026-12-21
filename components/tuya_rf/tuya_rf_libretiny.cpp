@@ -5,6 +5,7 @@
 #include "tuya_rf_polarity.h"
 #include "tuya_rf_timing.h"
 #include <cinttypes>
+#include <new>
 #ifdef USE_LIBRETINY
 
 namespace esphome {
@@ -52,14 +53,14 @@ void TuyaRfComponent::turn_off_receiver() {
 
 bool TuyaRfComponent::set_frequency(uint32_t frequency) {
   if (RF_SetFrequency(frequency) != 0) {
-    ESP_LOGE(TAG, "Unsupported frequency %u Hz", frequency);
+    ESP_LOGE(TAG, "Unsupported frequency %" PRIu32 " Hz", frequency);
     return false;
   }
   this->frequency_ = frequency;
   ESP_LOGD(TAG, "frequency set to %.3f MHz", frequency / 1e6f);
   // the new registers are loaded by StartTx/StartRx, restart the receiver if it is running
   if (!this->receiver_disabled_ && !this->transmitting_) {
-    StartRx();
+    this->start_rx_();
   }
   return true;
 }
@@ -70,7 +71,13 @@ void TuyaRfComponent::set_receiver(bool on) {
     auto &s = this->store_;
     if (s.buffer==NULL) {
       ESP_LOGD(TAG,"first time starting the receiver, allocating buffer");
-      s.buffer = new uint32_t[s.buffer_size];
+      s.buffer = new (std::nothrow) uint32_t[s.buffer_size];
+      if (s.buffer == nullptr) {
+        ESP_LOGE(TAG, "Cannot allocate the receive buffer (%" PRIu32 " entries); the receiver stays off",
+                 s.buffer_size);
+        this->receiver_disabled_ = true;
+        return;
+      }
       void *buf = (void *) s.buffer;
       memset(buf, 0, s.buffer_size * sizeof(uint32_t));
     }
@@ -83,16 +90,12 @@ void TuyaRfComponent::set_receiver(bool on) {
     this->RemoteReceiverBase::pin_->attach_interrupt(RemoteReceiverComponentStore::gpio_intr, &this->store_, gpio::INTERRUPT_ANY_EDGE);
     this->high_freq_.start();
     if (!this->transmitting_) {
-      StartRx();
+      this->start_rx_();
     }
   } else {
     ESP_LOGD(TAG, "stopping receiver");
     if (!this->transmitting_) {
-      if(CMT2300A_GoStby()) {
-        //ESP_LOGD(TAG,"go stby ok");
-      } else {
-        ESP_LOGE(TAG,"go stby error");
-      }
+      this->radio_result_(CMT2300A_GoStby(), "standby");
     }
     this->RemoteReceiverBase::pin_->detach_interrupt();
     this->high_freq_.stop();
@@ -104,11 +107,18 @@ void TuyaRfComponent::setup() {
   this->RemoteTransmitterBase::pin_->digital_write(false);
   this->RemoteReceiverBase::pin_->setup();
   if (RF_SetFrequency(this->frequency_) != 0) {
-    ESP_LOGE(TAG, "Unsupported frequency %u Hz", this->frequency_);
+    ESP_LOGE(TAG, "Unsupported frequency %" PRIu32 " Hz", this->frequency_);
     this->mark_failed();
     return;
   }
-  
+  // Fail loudly: a missing radio or wrong SPI pins used to show only as
+  // nothing being sent or received.
+  if (!RF_Detect()) {
+    ESP_LOGE(TAG, "CMT2300A not found over SPI: check sclk_pin, mosi_pin, csb_pin and fcsb_pin");
+    this->mark_failed();
+    return;
+  }
+
   auto &s = this->store_;
   s.filter_us = this->filter_us_;
   s.pin = this->RemoteReceiverBase::pin_->to_isr();
@@ -137,12 +147,12 @@ void TuyaRfComponent::dump_config() {
   if (this->RemoteReceiverBase::pin_->is_inverted() || this->RemoteTransmitterBase::pin_->is_inverted()) {
     ESP_LOGW(TAG, "  'inverted' is set on rx_pin or tx_pin: remove it, codes would be received/sent inverted");
   }
-  ESP_LOGCONFIG(TAG, "  Buffer Size: %u", this->buffer_size_);
-  ESP_LOGCONFIG(TAG, "  Tolerance: %u%s", this->tolerance_,
+  ESP_LOGCONFIG(TAG, "  Buffer Size: %" PRIu32, this->buffer_size_);
+  ESP_LOGCONFIG(TAG, "  Tolerance: %" PRIu32 "%s", this->tolerance_,
                 (this->tolerance_mode_ == remote_base::TOLERANCE_MODE_TIME) ? " us" : "%");
-  ESP_LOGCONFIG(TAG, "  Filter out pulses shorter than: %u us", this->filter_us_);
-  ESP_LOGCONFIG(TAG, "  Signal start with a pulse between %u and %u us", this->start_pulse_min_us_, this->start_pulse_max_us_);
-  ESP_LOGCONFIG(TAG, "  Signal is done after a pulse of %u us", this->end_pulse_us_);
+  ESP_LOGCONFIG(TAG, "  Filter out pulses shorter than: %" PRIu32 " us", this->filter_us_);
+  ESP_LOGCONFIG(TAG, "  Signal start with a pulse between %" PRIu32 " and %" PRIu32 " us", this->start_pulse_min_us_, this->start_pulse_max_us_);
+  ESP_LOGCONFIG(TAG, "  Signal is done after a pulse of %" PRIu32 " us", this->end_pulse_us_);
   if (this->receiver_disabled_) {
     ESP_LOGCONFIG(TAG, "  Receiver disabled");
   } else {
@@ -173,6 +183,28 @@ void TuyaRfComponent::space_(uint32_t usec) {
   this->target_time_ += usec;
 }
 
+// A radio step's result goes to the log and the component's warning status, so a
+// radio that stops answering shows in Home Assistant instead of failing silently.
+bool TuyaRfComponent::radio_result_(bool ok, const char *what) {
+  if (ok) {
+    this->status_clear_warning();
+  } else {
+    ESP_LOGE(TAG, "Radio: %s failed", what);
+    this->status_set_warning();
+  }
+  return ok;
+}
+
+void TuyaRfComponent::start_rx_() {
+  const int res = StartRx();
+  if (res == 1) {
+    ESP_LOGE(TAG, "Error Rf_Init");
+  } else if (res == 2) {
+    ESP_LOGE(TAG, "Error go rx");
+  }
+  this->radio_result_(res == 0, "rx start");
+}
+
 void TuyaRfComponent::wait_us_(uint32_t usec) {
   // With interrupts enabled: WiFi and the RTOS keep running.
   const uint32_t end = micros() + usec;
@@ -198,8 +230,10 @@ void IRAM_ATTR TuyaRfComponent::send_internal(uint32_t send_times, uint32_t send
       ESP_LOGE(TAG, "Unknown error %d", res);
     }
     this->transmitting_ = false;
+    this->radio_result_(false, "tx start");
     return;
   }
+  this->radio_result_(true, "tx start");
   this->RemoteTransmitterBase::pin_->digital_write(false);
 
   // Lead-in with the carrier off; the timing of this gap is not critical.
@@ -228,9 +262,7 @@ void IRAM_ATTR TuyaRfComponent::send_internal(uint32_t send_times, uint32_t send
 
   this->transmitting_ = false;
   if (this->receiver_disabled_) {
-    if (!CMT2300A_GoStby()) {
-      ESP_LOGE(TAG, "go stby error");
-    }
+    this->radio_result_(CMT2300A_GoStby(), "standby");
   } else {
     // The receive interrupt ran between frames: drop whatever it recorded
     // while the radio was transmitting, then go back to rx mode.
@@ -238,7 +270,7 @@ void IRAM_ATTR TuyaRfComponent::send_internal(uint32_t send_times, uint32_t send
     s.buffer_read_at = s.buffer_write_at;
     this->old_write_at_ = s.buffer_read_at;
     this->receive_started_ = false;
-    StartRx();
+    this->start_rx_();
   }
 }
 
@@ -316,20 +348,20 @@ void TuyaRfComponent::loop() {
             new_write_at=prev;
             break;
           } else {
-            ESP_LOGVV(TAG, "Not receiving, ignoring ending pulse (%u)",diff);
+            ESP_LOGVV(TAG, "Not receiving, ignoring ending pulse (%" PRIu32 ")", diff);
           }
         } else if (diff<this->start_pulse_max_us_) {
           //it's a new start pulse, discard old data and start again
-          ESP_LOGVV(TAG, "Long pulse (%u), start reception",diff);
+          ESP_LOGVV(TAG, "Long pulse (%" PRIu32 "), start reception", diff);
           s.buffer_read_at=prev;
           receive_started_=true;
         } else {
-          ESP_LOGVV(TAG, "Starting pulse (%u) too long, ignored",diff);
+          ESP_LOGVV(TAG, "Starting pulse (%" PRIu32 ") too long, ignored", diff);
         }
       }
     } else if (receive_started_ && diff>=this->start_pulse_min_us_) {
       //pauses can never be longer than the start pulse
-      ESP_LOGVV(TAG, "Long pause (%u) during reception, restarting",diff);
+      ESP_LOGVV(TAG, "Long pause (%" PRIu32 ") during reception, restarting", diff);
       receive_started_=false;
     }
     if (!receive_started_) {
@@ -348,8 +380,8 @@ void TuyaRfComponent::loop() {
 
   receive_started_=false;
 
-  ESP_LOGVV(TAG, "read_at=%u write_at=%u dist=%u now=%u end=%u", s.buffer_read_at, new_write_at, dist, now,
-            s.buffer[new_write_at]);
+  ESP_LOGVV(TAG, "read_at=%" PRIu32 " write_at=%" PRIu32 " dist=%" PRIu32 " now=%" PRIu32 " end=%" PRIu32 "", s.buffer_read_at, new_write_at,
+            dist, now, static_cast<uint32_t>(s.buffer[new_write_at]));
 
   const uint32_t reserve_size = 1 + (s.buffer_size + new_write_at - s.buffer_read_at) % s.buffer_size;
   this->RemoteReceiverBase::temp_.clear();
