@@ -122,13 +122,24 @@ int StartRx() {
 	CMT2300A_ClearInterruptFlags();
 	CMT2300A_ClearRxFifo();
 	
-    CMT2300A_GoRx();
+    if (!CMT2300A_GoRx()) {
+        return 2;
+    }
 
-	//CMT2300_IsExist()
-	int rssi=CMT2300A_GetRssiDBm();
-	//stream->print("rssi dbm ");
-	//stream->println(rssi);
+    (void)CMT2300A_GetRssiDBm();  /* the read is kept; its value was never used */
 
 	CMT2300A_ClearInterruptFlags();
     return 0;
+}
+
+/*! ********************************************************
+* @name    RF_Detect
+* @desc    Whether the CMT2300A answers over SPI: a register
+*          write/read-back (CMT2300A_IsExist), no reset.
+* @return  1 if found, 0 if not
+* *********************************************************/
+int RF_Detect(void)
+{
+    CMT2300A_InitGpio();
+    return CMT2300A_IsExist() ? 1 : 0;
 }

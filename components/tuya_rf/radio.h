@@ -30,6 +30,7 @@ extern "C" {
 int RF_SetFrequency(uint32_t freq_hz);
 int StartTx(void);
 int StartRx(void);
+int RF_Detect(void);
 
 #ifdef __cplusplus 
 } 
