@@ -68,6 +68,7 @@ class TuyaRfComponent : public remote_base::RemoteTransmitterBase,
   void space_(uint32_t usec);
 
   void await_target_time_();
+  void wait_us_(uint32_t usec);
   void set_receiver(bool on);
   uint32_t target_time_;
 #if defined(USE_LIBRETINY)

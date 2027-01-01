@@ -1,0 +1,2 @@
+# The ESPHome the config fixtures are checked against (.github/workflows/tests.yml).
+esphome==2026.11.3
