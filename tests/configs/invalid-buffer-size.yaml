@@ -1,0 +1,6 @@
+# expect: value must be at least 64
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  buffer_size: 2b

@@ -1,0 +1,7 @@
+# expect: start_pulse_max must be greater than start_pulse_min
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  start_pulse_min: 12ms
+  start_pulse_max: 8ms

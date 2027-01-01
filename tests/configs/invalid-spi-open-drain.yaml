@@ -1,0 +1,10 @@
+# expect: not supported on the SPI pins
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  csb_pin:
+    number: P6
+    mode:
+      output: true
+      open_drain: true

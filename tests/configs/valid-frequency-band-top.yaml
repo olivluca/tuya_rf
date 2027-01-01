@@ -1,0 +1,6 @@
+# 340 MHz, the top of a band: accepted here and by RF_SetFrequency().
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  frequency: 340MHz

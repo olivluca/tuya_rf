@@ -1,0 +1,6 @@
+# expect: end_pulse must be greater than start_pulse_max
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  end_pulse: 5ms

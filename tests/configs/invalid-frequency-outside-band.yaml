@@ -1,0 +1,6 @@
+# expect: Frequency must be in one of these bands
+packages:
+  base: !include _base.yaml
+
+tuya_rf:
+  frequency: 600MHz
