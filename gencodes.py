@@ -1,4 +1,3 @@
-import tinytuya
 from tinytuya.Contrib import RFRemoteControlDevice
 
 buttons={
@@ -22,8 +21,7 @@ buttons={
 rf=RFRemoteControlDevice.RFRemoteControlDevice
 #c code
 #for b in buttons:
-#   x=rf.rf_print_button(buttons[b])
-#   pulses=rf.base64_to_pulses(eval(x)['data0'])
+#   pulses=rf.base64_to_pulses(rf.rf_decode_button(buttons[b])['data0'])
 #   print(b+","+",".join([str(p) for p in pulses]))
 #
 
@@ -31,11 +29,15 @@ rf=RFRemoteControlDevice.RFRemoteControlDevice
 print("button:")
 w=10
 for b in buttons:
-  x=rf.rf_print_button(buttons[b])
-  pulses=rf.base64_to_pulses(eval(x)['data0'])
+  # rf_decode_button() parses the learned code as JSON; eval() would run it as Python
+  button=rf.rf_decode_button(buttons[b])
+  if button is None or 'data0' not in button:
+    raise SystemExit("cannot decode the learned code of button "+repr(b))
+  pulses=rf.base64_to_pulses(button['data0'])
   print("  - platform: template")
   print("    name: ",b)
-  print("    web_server_sorting_weight: ",w)
+  print("    web_server:")
+  print("      sorting_weight: ",w)
   w=w+10
   print("    on_press:")
   print("       - output.turn_on: status")
